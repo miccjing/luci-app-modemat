@@ -1,0 +1,735 @@
+/* luci-app-modemat - design system
+ * 全部类名以 mm- 开头，避免污染 LuCI 主题。
+ * 优先跟随 LuCI 的 data-darkmode，旧主题使用 util.detectTheme 的探测结果。
+ */
+
+html {
+	--mm-accent: #185eb3;
+	--mm-accent2: #7c5cff;
+	--mm-good: #097343;
+	--mm-warn: #b45309;
+	--mm-bad: #dc2626;
+	--mm-text: #0f172a;
+	--mm-muted: #344762;
+	--mm-muted2: #465974;
+	--mm-panel: rgba(127, 127, 127, .10);
+	--mm-panel2: rgba(127, 127, 127, .08);
+	--mm-bd: rgba(15, 23, 42, .1);
+	--mm-bd2: rgba(15, 23, 42, .06);
+
+	--mm-accent-soft: rgba(10, 132, 255, .11);
+
+
+}
+
+html[data-darkmode="true"],
+html.mm-theme-dark:not([data-darkmode]) {
+	--mm-accent: #38bdf8;
+	--mm-accent2: #a78bfa;
+	--mm-good: #34d399;
+	--mm-warn: #fbbf24;
+	--mm-bad: #f87171;
+	--mm-text: #e8eef8;
+	--mm-muted: #acbbd0;
+	--mm-muted2: #95a8c4;
+	--mm-panel: rgba(127, 127, 127, .10);
+	--mm-panel2: rgba(127, 127, 127, .08);
+	--mm-bd: rgba(255, 255, 255, .1);
+	--mm-bd2: rgba(255, 255, 255, .06);
+
+	--mm-accent-soft: rgba(56, 189, 248, .15);
+
+}
+
+.mm {
+
+	--mo: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+	font-family: inherit;
+	color: var(--mm-text);
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.mm *,
+.mm *::before,
+.mm *::after { box-sizing: border-box; }
+
+/* ---------------------------------------------------------------- 顶栏 */
+
+.mm-top {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+}
+
+.mm-top .mm-sp { flex: 1 1 auto; }
+
+.mm-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	height: 32px;
+	padding: 0 13px;
+	border-radius: 999px;
+	background: var(--mm-panel);
+	border: 1px solid var(--mm-bd);
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+
+.mm-pill b { font-weight: 650; }
+
+.mm-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--mm-good);
+	box-shadow: 0 0 0 3px rgba(52, 211, 153, .16);
+}
+
+.mm-dot.off { background: var(--mm-bad); box-shadow: 0 0 0 3px rgba(248, 113, 113, .16); }
+
+.mm-sa {
+	font-family: var(--mo);
+	font-size: 10.5px;
+	font-weight: 700;
+	letter-spacing: .5px;
+	padding: 2px 6px;
+	border-radius: 5px;
+	color: var(--mm-accent);
+	background: var(--mm-accent-soft);
+	border: 1px solid var(--mm-accent);
+	border-color: color-mix(in srgb, var(--mm-accent) 30%, transparent);
+}
+
+/* ---------------------------------------------------------------- 卡片 */
+
+.mm .mm-card {
+	padding: 14px 16px;
+	min-width: 0;
+}
+
+.mm-ctitle {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 10.5px;
+	font-weight: 650;
+	letter-spacing: 1.2px;
+	text-transform: uppercase;
+	color: var(--mm-muted2);
+	margin: 0 0 12px;
+}
+
+.mm-ctitle i {
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: var(--mm-accent);
+	flex: 0 0 auto;
+}
+
+.mm-ctitle span { white-space: nowrap; }
+
+.mm-ct-sub {
+	margin-left: auto;
+	font-size: 10px;
+	letter-spacing: 0;
+	text-transform: none;
+	font-family: var(--mo);
+	color: var(--mm-muted2);
+	font-weight: 400;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.mm-cbody { min-width: 0; }
+
+/* ---------------------------------------------------------------- 栅格 */
+
+.mm-hero {
+	display: grid;
+	grid-template-columns: 1.12fr 1fr;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.mm-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+.mm-quad {
+	display: grid;
+	/* 卡数会变（2~4 张），用 auto-fit 自适应，不写死列数 */
+	grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+	gap: 12px;
+	margin-top: 12px;
+}
+
+.mm-duo {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 12px;
+}
+
+@media (max-width: 1000px) {
+	.mm-hero, .mm-duo { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------------------------------------------------------------- 仪表 */
+
+.mm-gauge {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+	flex-wrap: wrap;
+}
+
+.mm-gwrap {
+	position: relative;
+	width: 196px;
+	height: 196px;
+	flex: 0 0 auto;
+}
+
+.mm-gval {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding-top: 4px;
+}
+
+.mm-gval .mm-n {
+	font-size: 40px;
+	font-weight: 250;
+	letter-spacing: -1.6px;
+	line-height: 1;
+	font-variant-numeric: tabular-nums;
+}
+
+.mm-gval .mm-n u {
+	font-size: 13px;
+	color: var(--mm-muted);
+	text-decoration: none;
+	margin-left: 2px;
+	letter-spacing: 0;
+}
+
+.mm-gval .mm-u {
+	font-size: 9.5px;
+	letter-spacing: 2px;
+	color: var(--mm-muted2);
+	margin-top: 7px;
+	text-transform: uppercase;
+}
+
+.mm-gval .mm-q {
+	margin-top: 7px;
+	font-size: 11px;
+	padding: 2px 9px;
+	border-radius: 999px;
+	font-weight: 600;
+	border: 1px solid transparent;
+}
+
+.mm-q.good { color: var(--mm-good); background: rgba(52, 211, 153, .12); border-color: rgba(52, 211, 153, .3); }
+.mm-q.ok { color: var(--mm-good); background: rgba(52, 211, 153, .1); border-color: rgba(52, 211, 153, .24); }
+.mm-q.warn { color: var(--mm-warn); background: rgba(251, 191, 36, .12); border-color: rgba(251, 191, 36, .3); }
+.mm-q.bad { color: var(--mm-bad); background: rgba(248, 113, 113, .12); border-color: rgba(248, 113, 113, .3); }
+.mm-q.unknown { color: var(--mm-muted2); background: var(--mm-panel2); border-color: var(--mm-bd2); }
+
+.mm-gmeta { display: grid; gap: 7px; flex: 1 1 160px; min-width: 150px; }
+
+/* ---------------------------------------------------------------- 键值行 */
+
+.mm-kv {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 10px;
+	font-size: 12.5px;
+	padding-bottom: 7px;
+	border-bottom: 1px dashed var(--mm-bd2);
+}
+
+.mm-kv:last-child { border-bottom: 0; padding-bottom: 0; }
+.mm-kv > span { color: var(--mm-muted); flex: 0 0 auto; }
+.mm-kv > b {
+	font-family: var(--mo);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	text-align: right;
+	word-break: break-all;
+}
+
+.mm-kv.mm-strong > b { color: var(--mm-accent); }
+.mm-kv.mm-ok > b { color: var(--mm-good); }
+.mm-kv.mm-warn > b { color: var(--mm-warn); }
+.mm-kv.mm-bad > b { color: var(--mm-bad); }
+
+/* ---------------------------------------------------------------- 天线 */
+
+.mm-ant {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 7px;
+}
+
+.mm-antc {
+	text-align: center;
+	padding: 9px 3px 7px;
+	border-radius: 10px;
+	background: var(--mm-panel2);
+	border: 1px solid var(--mm-bd2);
+	min-width: 0;
+}
+
+.mm-antc .mm-h {
+	font-size: 9px;
+	letter-spacing: 1px;
+	color: var(--mm-muted2);
+	font-family: var(--mo);
+}
+
+.mm-antc .mm-v {
+	font-size: 15px;
+	font-weight: 600;
+	margin: 5px 0 6px;
+	font-family: var(--mo);
+	font-variant-numeric: tabular-nums;
+}
+
+.mm-antc .mm-v em {
+	font-size: 8.5px;
+	color: var(--mm-muted2);
+	font-style: normal;
+	font-weight: 400;
+}
+
+.mm-bar {
+	height: 40px;
+	border-radius: 4px;
+	background: var(--mm-panel);
+	position: relative;
+	overflow: hidden;
+	border: 1px solid var(--mm-bd2);
+}
+
+.mm-bar > i {
+	position: absolute;
+	left: 0; right: 0; bottom: 0;
+	border-radius: 3px;
+	background: linear-gradient(180deg, var(--mm-accent), rgba(56, 189, 248, .18));
+	transition: height .6s cubic-bezier(.4, 0, .2, 1);
+}
+
+.mm-antc.good .mm-v { color: var(--mm-good); }
+.mm-antc.good .mm-bar > i { background: linear-gradient(180deg, var(--mm-good), rgba(52, 211, 153, .16)); }
+.mm-antc.mid .mm-v { color: var(--mm-warn); }
+.mm-antc.mid .mm-bar > i { background: linear-gradient(180deg, var(--mm-warn), rgba(251, 191, 36, .16)); }
+.mm-antc.bad .mm-v { color: var(--mm-bad); }
+.mm-antc.bad .mm-bar > i { background: linear-gradient(180deg, var(--mm-bad), rgba(248, 113, 113, .16)); }
+.mm-antc.off .mm-v { color: var(--mm-muted2); }
+.mm-antc.off .mm-bar > i { display: none; }
+.mm-antc.off .mm-bar {
+	background: repeating-linear-gradient(45deg, transparent, transparent 4px,
+		var(--mm-bd2) 4px, var(--mm-bd2) 8px);
+}
+.mm-antc.off .mm-bar::after {
+	content: "N/A";
+	position: absolute;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	font-size: 8.5px;
+	color: var(--mm-muted2);
+	font-family: var(--mo);
+}
+
+/* ---------------------------------------------------------------- 吞吐 */
+
+.mm-thr { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.mm-thrc {
+	padding: 10px 12px;
+	border-radius: 11px;
+	background: var(--mm-panel2);
+	border: 1px solid var(--mm-bd2);
+	overflow: hidden;
+}
+
+.mm-thrc .mm-lb {
+	font-size: 10px;
+	letter-spacing: 1px;
+	color: var(--mm-muted2);
+	text-transform: uppercase;
+	display: flex;
+	gap: 5px;
+	align-items: center;
+}
+
+.mm-thrc .mm-lb b { font-size: 12px; }
+.mm-thrc.dn .mm-lb b { color: var(--mm-accent); }
+.mm-thrc.up .mm-lb b { color: var(--mm-accent2); }
+
+.mm-thrc .mm-num {
+	font-size: 24px;
+	font-weight: 300;
+	letter-spacing: -.6px;
+	margin: 4px 0 1px;
+	font-variant-numeric: tabular-nums;
+}
+
+.mm-thrc .mm-num u {
+	font-size: 10.5px;
+	color: var(--mm-muted);
+	text-decoration: none;
+	margin-left: 3px;
+}
+
+.mm-thrc .mm-sub {
+	font-size: 10.5px;
+	color: var(--mm-muted2);
+	font-family: var(--mo);
+}
+
+.mm-spark { display: block; width: 100%; height: 30px; margin-top: 4px; overflow: visible; }
+
+/* ---------------------------------------------------------------- 表格 */
+
+.mm-tablewrap { overflow-x: auto; margin: 0 -4px; }
+
+.mm-tablewrap td.mm-m { font-family: var(--mo); }
+.mm-tablewrap td.mm-empty { text-align: center; color: var(--mm-muted2); padding: 18px; }
+.mm-tablewrap td.mm-ok { color: var(--mm-good); }
+.mm-tablewrap td.mm-warn { color: var(--mm-warn); }
+.mm-tablewrap td.mm-bad { color: var(--mm-bad); }
+
+.mm-warn b {
+	font-family: var(--mo);
+	font-weight: 700;
+	margin-left: 2px;
+	white-space: nowrap;
+}
+
+.mm-tag {
+	display: inline-block;
+	font-size: 9.5px;
+	padding: 2px 6px;
+	border-radius: 4px;
+	font-weight: 600;
+	font-family: var(--mo);
+	background: var(--mm-accent-soft);
+	color: var(--mm-accent);
+	border: 1px solid color-mix(in srgb, var(--mm-accent) 28%, transparent);
+}
+
+.mm-tag.p { background: rgba(52, 211, 153, .13); color: var(--mm-good); border-color: rgba(52, 211, 153, .3); }
+.mm-tag.s { background: rgba(167, 139, 250, .13); color: var(--mm-accent2); border-color: rgba(167, 139, 250, .3); }
+.mm-tag.g { background: var(--mm-panel2); color: var(--mm-muted); border-color: var(--mm-bd2); }
+.mm-tag.r { background: rgba(248, 113, 113, .13); color: var(--mm-bad); border-color: rgba(248, 113, 113, .3); }
+
+/* ---------------------------------------------------------------- 提示 */
+
+.mm-warn {
+	display: flex;
+	gap: 9px;
+	align-items: flex-start;
+	padding: 10px 12px;
+	border-radius: 9px;
+	font-size: 11.5px;
+	line-height: 1.6;
+	background: rgba(251, 191, 36, .08);
+	border: 1px solid rgba(251, 191, 36, .28);
+	color: var(--mm-warn);
+	margin-bottom: 12px;
+}
+
+.mm-hint {
+	font-size: 11px;
+	color: var(--mm-muted2);
+	line-height: 1.65;
+	margin-top: 9px;
+}
+
+.mm-hint code {
+	font-family: var(--mo);
+	background: var(--mm-panel2);
+	padding: 1px 5px;
+	border-radius: 4px;
+	border: 1px solid var(--mm-bd2);
+	font-size: 10.5px;
+}
+
+/* ---------------------------------------------------------------- 输入 */
+
+.mm-inrow { display: flex; gap: 7px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+
+.mm-in.mm-flex { flex: 1 1 120px; }
+
+.mm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.mm-chip {
+	padding: 5px 10px;
+	border-radius: 7px;
+	font-size: 11.5px;
+	font-family: var(--mo);
+	cursor: pointer;
+	background: var(--mm-panel2);
+	border: 1px solid var(--mm-bd2);
+	color: var(--mm-muted);
+	user-select: none;
+}
+
+.mm-chip:hover { color: var(--mm-text); border-color: var(--mm-bd); }
+.mm-chip.on {
+	background: var(--mm-accent-soft);
+	border-color: var(--mm-accent);
+	color: var(--mm-accent);
+	font-weight: 600;
+}
+
+.mm-label {
+	font-size: 10.5px;
+	letter-spacing: 1px;
+	color: var(--mm-muted2);
+	text-transform: uppercase;
+	margin: 12px 0 6px;
+}
+
+/* ---------------------------------------------------------------- 卡槽 */
+
+.mm-slots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.mm-slot {
+	border-radius: 11px;
+	padding: 12px;
+	border: 1px solid var(--mm-bd2);
+	background: var(--mm-panel2);
+}
+
+.mm-slot.on { border-color: rgba(52, 211, 153, .4); background: rgba(52, 211, 153, .05); }
+
+.mm-slot .mm-sh {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	font-size: 12.5px;
+	font-weight: 600;
+	margin-bottom: 9px;
+}
+
+.mm-slot .mm-sh .mm-tag { margin-left: auto; }
+
+.mm-simchip {
+	width: 22px;
+	height: 27px;
+	border-radius: 4px;
+	border: 1.5px solid currentColor;
+	position: relative;
+	opacity: .8;
+	flex: 0 0 auto;
+}
+
+.mm-simchip::before {
+	content: "";
+	position: absolute;
+	inset: 4px 3px;
+	border-radius: 2px;
+	background: repeating-linear-gradient(90deg, currentColor 0 1.4px, transparent 1.4px 3.6px);
+	opacity: .45;
+}
+
+.mm-slot.on .mm-simchip { color: var(--mm-good); }
+.mm-slot:not(.on) .mm-simchip { color: var(--mm-muted2); }
+
+/* ---------------------------------------------------------------- AT */
+
+.mm-atwrap { display: grid; grid-template-columns: 250px 1fr; gap: 12px; }
+
+@media (max-width: 900px) { .mm-atwrap { grid-template-columns: 1fr; } }
+
+.mm-atlist { max-height: 620px; overflow-y: auto; padding-right: 2px; }
+
+.mm-atgrp { margin-bottom: 10px; }
+
+.mm-atgrp > h4 {
+	margin: 0 0 6px;
+	font-size: 9.5px;
+	letter-spacing: 1.1px;
+	color: var(--mm-muted2);
+	text-transform: uppercase;
+	font-weight: 650;
+}
+
+.mm-atcmd {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 6px 9px;
+	border-radius: 7px;
+	cursor: pointer;
+	border: 1px solid transparent;
+	margin-bottom: 2px;
+	transition: .12s;
+}
+
+.mm-atcmd:hover { background: var(--mm-panel2); border-color: var(--mm-bd2); }
+.mm-atcmd .mm-nl { font-size: 11.5px; color: var(--mm-text); }
+.mm-atcmd .mm-cl {
+	font-size: 9.5px;
+	color: var(--mm-muted2);
+	font-family: var(--mo);
+	margin-top: 1px;
+	word-break: break-all;
+}
+
+.mm-atcmd.dz .mm-nl { color: var(--mm-bad); }
+
+.mm-atbox {
+	background: #0b1220;
+	border: 1px solid var(--mm-bd);
+	border-radius: 10px;
+	padding: 12px;
+	font-family: var(--mo);
+	font-size: 11.5px;
+	line-height: 1.7;
+	color: #c8e6ff;
+	min-height: 320px;
+	max-height: 560px;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-all;
+}
+
+.mm-atbox .mm-c { color: #38bdf8; }
+.mm-atbox .mm-ok { color: #34d399; }
+.mm-atbox .mm-er { color: #f87171; }
+.mm-atbox .mm-di { color: #64748b; }
+
+/* ---------------------------------------------------------------- 加载 */
+
+.mm-loading {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--mm-muted2);
+	font-size: 12px;
+	padding: 24px 0;
+}
+
+.mm-spin {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	border: 2px solid var(--mm-bd);
+	border-top-color: var(--mm-accent);
+	animation: mm-spin .8s linear infinite;
+}
+
+@keyframes mm-spin { to { transform: rotate(360deg); } }
+
+.mm-err {
+	padding: 10px 12px;
+	border-radius: 9px;
+	background: rgba(248, 113, 113, .08);
+	border: 1px solid rgba(248, 113, 113, .28);
+	color: var(--mm-bad);
+	font-size: 12px;
+	margin-bottom: 12px;
+}
+
+/* ---------------------------------------------------------------- 布局补丁 */
+
+/* 列内最后一张卡撑满剩余高度。
+ * 之前左右两列卡数不同（左 2 右 3），矮的那列下面会留一大块空白，
+ * 看起来就像"中间缺了一块"。让最后一张卡吃掉剩余空间即可。 */
+.mm-hero.mm-fill .mm-col > .mm-card:last-child { flex: 1 0 auto; }
+
+/* 频段 chip 用紧凑版：NR 28 个 + LTE 31 个，普通尺寸会把卡片撑到两屏 */
+.mm-chip.sm {
+	padding: 3px 8px;
+	font-size: 11px;
+	border-radius: 6px;
+	min-width: 38px;
+	text-align: center;
+}
+
+.mm-tools { display: flex; gap: 6px; margin-right: auto; }
+.mm-tools .mm-btn { padding: 5px 9px; font-size: 11px; }
+
+/* 分组小节：锁频段页面里 NR / LTE / 模式 / 小区 四块 */
+.mm-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--mm-bd2); }
+.mm-sec:first-of-type { border-top: 0; padding-top: 0; }
+
+.mm-sech {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	margin-bottom: 8px;
+	font-size: 12px;
+	color: var(--mm-text);
+}
+
+.mm-sech .mm-ct-sub { margin-left: auto; }
+
+/* 当前锁定值 */
+.mm-locknow {
+	margin: 6px 0 4px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--mm-panel2);
+	border: 1px solid var(--mm-bd2);
+	font-size: 11.5px;
+	line-height: 1.7;
+}
+
+.mm-locknow span { color: var(--mm-muted2); font-family: var(--mo); margin-right: 6px; }
+.mm-locknow code { font-family: var(--mo); color: var(--mm-accent); }
+
+/* 端口选择的下拉撑满一行，避免只占一个按钮的宽度 */
+.mm-inrow > .mm-sel { flex: 1 1 160px; min-width: 0; }
+
+/* 双栈卡片里的 IPv6 长地址必须允许折断，否则会把卡片撑出横向滚动条。
+ * 只给这一类值加，别全局 break-all —— 那会把 "NR5G BAND 78" 也拆开。 */
+.mm-kv > b.mm-wrap { word-break: break-all; }
+
+.mm-hint.mm-ok { color: var(--mm-good); }
+
+/* ---------------------------------------------------------------- 端口 / 硬件 */
+
+/* 值没有意义时用的弱化色（例如 NR 制式下的 RSSI） */
+.mm-muted { color: var(--mm-muted2) !important; font-weight: 400; }
+
+.mm-hwbox {
+	margin-top: 8px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--mm-panel2);
+	border: 1px solid var(--mm-bd2);
+	max-height: 260px;
+	overflow: auto;
+}
+
+.mm-hwtbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+.mm-hwtbl th {
+	text-align: left;
+	font-weight: 500;
+	color: var(--mm-muted2);
+	padding: 3px 6px;
+	border-bottom: 1px solid var(--mm-bd2);
+	white-space: nowrap;
+}
+.mm-hwtbl td { padding: 3px 6px; border-bottom: 1px solid var(--mm-bd2); }
+.mm-hwtbl tr:last-child td { border-bottom: 0; }
+.mm-hwtbl .mm-m { font-family: var(--mo); color: var(--mm-text); }
+
+
+@media (max-width: 760px) {
+	.mm .mm-card { padding-inline: 12px; }
+	.mm-ctitle { font-size: 12px; letter-spacing: .03em; }
+	.mm-tablewrap th { font-size: 11px; letter-spacing: .03em; }
+}

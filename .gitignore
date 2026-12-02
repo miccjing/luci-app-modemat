@@ -1,0 +1,5 @@
+*.apk
+*.ipk
+*.log
+*.swp
+.DS_Store

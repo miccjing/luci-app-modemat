@@ -1,0 +1,5 @@
+config modemat 'settings'
+	option at_port 'auto'
+	option qmi_port 'auto'
+	option at_timeout '3'
+	option poll_interval '3'

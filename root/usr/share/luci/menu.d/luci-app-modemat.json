@@ -1,0 +1,44 @@
+{
+	"admin/network/modemat": {
+		"title": "RM520NGL-AP",
+		"order": 32,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-modemat" ]
+		}
+	},
+	"admin/network/modemat/overview": {
+		"title": "总览",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "modemat/overview"
+		}
+	},
+	"admin/network/modemat/radio": {
+		"title": "射频与小区",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "modemat/radio"
+		}
+	},
+	"admin/network/modemat/system": {
+		"title": "模组设置",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "modemat/system"
+		}
+	},
+	"admin/network/modemat/console": {
+		"title": "AT 终端",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "modemat/console"
+		}
+	}
+}

@@ -1,0 +1,625 @@
+#!/bin/sh
+# modemat - rpcd backend
+#
+# rpcd exec plugin protocol:
+#   no argv      -> print method table
+#   argv[1]=name -> payload read from stdin as JSON
+
+# rpcd exec 插件协议有两个版本：
+#   新版 rpcd（plugin.c: execl(path, path, "list", NULL)）用 `plugin list`
+#   旧版 rpcd 用无参数调用
+# 两个都必须答。只答无参数时，新版 rpcd 拿到的方法表是空的，
+# ubus 里能看到对象名却所有方法都报 "Method not found"。
+#
+# 这段必须放在 source 依赖之前：rpcd 启动时会对每个插件跑一次 list，
+# 一旦 collect.sh 加载失败，方法表会整个消失，连报错都看不到。
+case "$1" in
+	list|"")
+		cat <<-'EOF'
+			{
+			  "status": {},
+			  "signal": {},
+			  "at": { "cmd": "str" },
+			  "redial": {},
+			  "hangup": {},
+			  "dial_state": {},
+			  "auto_dial": { "enabled": "String" },
+			  "sim": { "slot": "int" },
+			  "lock": { "band": "str", "pci": "str", "arfcn": "str", "mode": "str" },
+			  "unlock": {},
+			  "cfg": { "apn": "str", "pdptype": "str", "metric": "str" },
+			  "ports": {},
+			  "portset": { "what": "str", "value": "str" },
+			  "bands": { "nr": "str", "lte": "str" },
+			  "imei": { "imei": "str" },
+			  "diag": {}
+			}
+		EOF
+		exit 0
+		;;
+esac
+
+. /usr/share/libubox/jshn.sh
+. /usr/share/modemat/collect.sh
+
+# RM520N-GL 支持的全部频段（与 radio.js 里的 chip 列表保持一致）。
+# 为什么需要这张表：`AT+QNWPREFCFG="lte_band",0` / `"nr5g_band",0`
+# 在这版固件上**不是"不限制"，而是"禁用该制式"**。实测把两个都写成 0
+# 之后，模组直接掉到 WCDMA，4G 和 5G 全无（QNWINFO: WCDMA I_2100）。
+# 所以"解锁/不限制"必须显式下发完整列表，绝不能发 0。
+MM_NR_ALL='1:2:3:5:7:8:12:13:14:18:20:25:26:28:29:30:38:40:41:48:66:70:71:75:76:77:78:79'
+MM_LTE_ALL='1:2:3:4:5:7:8:12:13:14:17:18:19:20:25:26:28:29:30:32:34:38:39:40:41:42:43:46:48:66:71'
+MM_NSA_ALL="$MM_NR_ALL"
+
+MM_INPUT=''
+
+# 只读一次。dispatch 和具体方法都会调用它，第二次必须直接返回：
+# 否则第二次 read 已经在 EOF 上，会把参数清成 {}，命令就"丢"了。
+mm_read_input() {
+	[ -n "$MM_INPUT" ] && return 0
+	read -r MM_INPUT 2>/dev/null
+	case "$MM_INPUT" in
+		"{"*) ;;
+		*) MM_INPUT='{}' ;;
+	esac
+}
+
+# 输出协议（很重要）：rpcd exec 插件的 stdout 会被**原样**当作 ubus reply 的
+# payload 返回。也就是 `ubus call modemat status` 打印的内容 == 插件打印的内容。
+# LuCI 的 rpc.declare() 拿到的就是这里输出的根对象。
+# 所以千万不能再包一层 {"result": ...}：那会让前端所有字段变成 undefined，
+# 表现为页面全是 "--"、AT 控制台回 "（空响应）"。
+mm_i() {
+	json_init
+}
+
+mm_d() {
+	json_dump
+}
+
+mm_dump_err() {
+	mm_i
+	json_add_boolean "ok" 0
+	json_add_string "error" "$1"
+	mm_d
+}
+
+mm_at_result() { # $1=cmd $2=out
+	mm_i
+	json_add_boolean "ok" "$(printf '%s\n' "$2" | grep -qE '^OK$' && echo 1 || echo 0)"
+	json_add_string "cmd" "$1"
+	json_add_string "out" "$2"
+	mm_d
+}
+
+mm_bg() {
+	(
+		sleep 1
+		"$@" >/dev/null 2>&1
+	) &
+}
+
+# ---------------------------------------------------------------- methods
+
+mm_rpc_status() {
+	mm_gather
+	mm_json_all
+}
+
+mm_rpc_signal() {
+	mm_gather
+	mm_i
+	json_add_object "sig"
+	mm_j_str "rsrp" "$MM_RSRP"
+	mm_j_str "rsrq" "$MM_RSRQ"
+	mm_j_str "rssi" "$MM_RSSI"
+	mm_j_str "sinr" "$MM_SINR"
+	mm_j_str "ant" "${MM_ANT1:-},${MM_ANT2:-},${MM_ANT3:-},${MM_ANT4:-}"
+	mm_j_str "raw" "$MM_SERVING_RAW"
+	json_close_object
+	json_add_object "net"
+	mm_j_str "mode" "$MM_NETMODE"
+	mm_j_str "band" "$MM_BAND"
+	mm_j_str "arfcn" "$MM_ARFCN"
+	mm_j_str "pci" "$MM_PCI"
+	mm_j_str "plmn" "$MM_PLMN"
+	mm_j_str "oper" "$MM_OPER"
+	json_close_object
+	json_add_array "ca"
+	printf '%s\n' "$MM_CA" >"$MM_RUNDIR/rpcca.$$"
+	while IFS='|' read -r a b c e f; do
+		[ -n "$a" ] || continue
+		json_add_object
+		json_add_string "type" "$a"
+		json_add_string "band" "$b"
+		json_add_string "bw" "$c"
+		json_add_string "arfcn" "$e"
+		json_add_string "pci" "$f"
+		json_close_object
+	done <"$MM_RUNDIR/rpcca.$$"
+	rm -f "$MM_RUNDIR/rpcca.$$"
+	json_close_array
+	mm_d
+}
+
+mm_rpc_at() {
+	local cmd out cr
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var cmd cmd
+	[ -n "$cmd" ] || { mm_dump_err "empty command"; return 0; }
+
+	# The serial transport expects one command line.
+	cr=$(printf '\r')
+	case "$cmd" in
+		*"$cr"*|*'
+'*) mm_dump_err "only one AT command line is allowed"; return 0 ;;
+	esac
+
+	case "$cmd" in
+		AT*|at*) ;;
+		*) mm_dump_err "only AT commands are allowed"; return 0 ;;
+	esac
+
+	# RM520NGL-AP uses PCIe. Block transport configuration writes from the AT console.
+	if printf '%s\n' "$cmd" | grep -Eiq '(^|;)[[:space:]]*(at[[:space:]]*)?\+qcfg[[:space:]]*=[[:space:]]*"?(usbnet|data_interface|pcie/mode)"?[[:space:]]*,'; then
+		mm_dump_err "RM520NGL-AP: transport configuration is read-only"
+		return 0
+	fi
+
+	out=$(mm_at "$cmd" "$(mm_at_timeout "$cmd")")
+	mm_at_result "$cmd" "$out"
+}
+
+# 少数命令天然很慢，给更长的硬超时（仍然有上限，绝不无限等待）
+mm_at_timeout() {
+	case "$1" in
+		*COPS=?*) echo 60 ;;
+		*neighbourcell*) echo 25 ;;
+		*CGDCONT=?*) echo 20 ;;
+		*QENG=*) echo 20 ;;
+		*) echo 10 ;;
+	esac
+}
+
+mm_rpc_dial_state() {
+	mm_i
+	json_add_boolean "auto_dial" "$([ "$(uci -q get network.modem.auto)" = 0 ] && echo 0 || echo 1)"
+	mm_d
+}
+
+mm_rpc_auto_dial() {
+	local enabled warning
+	enabled=$(printf '%s' "$MM_INPUT" | jsonfilter -e '@.enabled')
+	case "$enabled" in 0|1) ;; *) mm_dump_err "invalid auto dial value"; return ;; esac
+	uci -q get network.modem >/dev/null || { mm_dump_err "modem interface missing"; return; }
+	if ! uci set "network.modem.auto=$enabled" || ! uci commit network; then
+		uci -q revert network.modem.auto
+		mm_dump_err "cannot save auto dial"
+		return
+	fi
+	if [ "$enabled" = 1 ]; then
+		rm -f /var/run/qmicell.modem.hangup
+		ifup modem >/dev/null 2>&1 || warning="自动拨号已开启，立即拨号失败"
+	fi
+	mm_i
+	json_add_boolean "ok" 1
+	json_add_boolean "auto_dial" "$enabled"
+	[ -z "$warning" ] || json_add_string "warning" "$warning"
+	mm_d
+}
+
+mm_rpc_hangup() {
+	touch /var/run/qmicell.modem.hangup || { mm_dump_err "cannot record hangup"; return; }
+	if ! ifdown modem >/dev/null 2>&1; then
+		rm -f /var/run/qmicell.modem.hangup
+		mm_dump_err "cannot hang up modem"
+		return
+	fi
+	mm_i
+	json_add_boolean "ok" 1
+	mm_d
+}
+
+mm_rpc_redial() {
+	rm -f /var/run/qmicell.modem.hangup
+	(
+		sleep 1
+		[ ! -e /var/run/qmicell.modem.hangup ] || exit 0
+		ifdown modem 2>/dev/null
+		sleep 2
+		[ -e /var/run/qmicell.modem.hangup ] || ifup modem 2>/dev/null
+	) >/dev/null 2>&1 &
+	mm_i
+	json_add_boolean "ok" 1
+	json_add_string "msg" "redialing"
+	mm_d
+}
+
+mm_rpc_sim() {
+	local slot out
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var slot slot
+
+	case "$slot" in
+		1|2) ;;
+		*) mm_dump_err "slot must be 1 or 2"; return 0 ;;
+	esac
+
+	out=$(mm_at "AT+QUIMSLOT=$slot" 8)
+	mm_i
+	json_add_boolean "ok" "$(printf '%s\n' "$out" | grep -qE '^OK$' && echo 1 || echo 0)"
+	json_add_string "slot" "$slot"
+	json_add_string "out" "$out"
+	mm_d
+
+	# 切卡后协议栈需要重新初始化
+	(
+		sleep 2
+		ifdown modem 2>/dev/null
+		sleep 2
+		ifup modem 2>/dev/null
+	) >/dev/null 2>&1 &
+}
+
+mm_rpc_lock() {
+	local band pci arfcn mode cmd out
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var band band
+	json_get_var pci pci
+	json_get_var arfcn arfcn
+	json_get_var mode mode
+
+	if [ -n "$mode" ]; then
+		case "$mode" in
+			NR5G|NR5G:LTE|LTE|AUTO) ;;
+			*) mm_dump_err "bad mode"; return 0 ;;
+		esac
+		cmd="AT+QNWPREFCFG=\"mode_pref\",$mode"
+	elif [ -n "$pci" ] && [ -n "$arfcn" ]; then
+		case "$pci$arfcn" in
+			*[!0-9]*) mm_dump_err "pci/arfcn must be numeric"; return 0 ;;
+		esac
+		# 5G 锁小区的参数顺序是 <pci>,<freq>,<scs>,<band>（AT+QNWLOCK=? 实测）：
+		#   +QNWLOCK: "common/5g",<pci>,<freq>,<scs>,<band>
+		# 早先写成 <arfcn>,<pci>，顺序反了，模组会拒绝。
+		local scs band5
+		scs=$(mm_scs_of "$arfcn")
+		band5=$(mm_band_of "$arfcn")
+		cmd="AT+QNWLOCK=\"common/5g\",$pci,$arfcn,$scs,$band5"
+	elif [ -n "$band" ]; then
+		case "$band" in
+			*[!0-9,:]*) mm_dump_err "bad band list"; return 0 ;;
+		esac
+		# 0 在这里同样是"禁用 NR"，不是"不限制"，不能透传给模组
+		[ "$band" = "0" ] && band="$MM_NR_ALL"
+		band=$(printf '%s' "$band" | tr ',' ':')
+		cmd="AT+QNWPREFCFG=\"nr5g_band\",$band"
+	else
+		mm_dump_err "nothing to set"
+		return 0
+	fi
+
+	out=$(mm_at "$cmd" 10)
+	mm_at_result "$cmd" "$out"
+}
+
+# 锁 5G 小区要传 <scs> 和 <band>，但它们不在 QNWLOCK 的读回里，
+# 只能从当前服务小区实时取。取不到就返回空 —— 参数不全时模组会回 ERROR，
+# 这比"猜一个值然后把模组锁到不存在的小区"安全得多。
+mm_band_of() {
+	local v
+	v=$(mm_at 'AT+QNWINFO' 10 | sed -n 's/.*BAND[[:space:]]*\([0-9][0-9]*\).*/\1/p' | head -1)
+	case "$v" in
+		''|*[!0-9]*) echo '' ;;
+		*) echo "$v" ;;
+	esac
+}
+
+mm_scs_of() {
+	local v
+	v=$(mm_at 'AT+QENG="servingcell"' 12 | awk -F, '/NR5G/{gsub(/"/, ""); print $16; exit}')
+	case "$v" in
+		''|*[!0-9]*) echo '1' ;;   # 取不到按 30 kHz（n78/n41 最常见）
+		*) echo "$v" ;;
+	esac
+}
+
+mm_rpc_unlock() {
+	local out
+
+	# "解锁" = 恢复该制式的全部频段（不碰小区锁，原因见下）。
+	# 绝不能发 0：0 在本固件表示禁用制式（详见文件头 MM_NR_ALL 的注释）。
+	out=$(mm_at "AT+QNWPREFCFG=\"lte_band\",$MM_LTE_ALL" 20)
+	# 拼接必须带换行：$( ) 会吃掉尾部换行，直接 `out="$out$next"` 会粘成
+	# "OKOK"，mm_at_result 的 ^OK$ 就匹配不到，界面误报失败。
+	out="$out
+$(mm_at "AT+QNWPREFCFG=\"nr5g_band\",$MM_NR_ALL" 20)"
+	out="$out
+$(mm_at "AT+QNWPREFCFG=\"nsa_nr5g_band\",$MM_NSA_ALL" 20)"
+
+	# 这里**故意不清小区锁**：本固件不接受 AT+QNWLOCK="common/5g",0
+	# （实测 +CME ERROR: 904），而盲试 0,0,0,0 有把模组锁到不存在小区的风险。
+	# 小区锁只在用户显式点"锁定物理小区"时才写，清除请用 AT+QNWLOCK="save_ctrl",0,0
+	# 或直接复位模组。
+	mm_at_result "unlock" "$out"
+}
+
+mm_rpc_cfg() {
+	local apn pdp metric cur
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var apn apn
+	json_get_var pdp pdptype
+	json_get_var metric metric
+
+	cur=$(uci -q get network.modem.apn)
+	[ -n "$apn" ] && [ "$apn" != "$cur" ] && uci -q set "network.modem.apn=$apn"
+	case "$pdp" in
+		ipv4|ipv6|ipv4v6) uci -q set "network.modem.pdptype=$pdp" ;;
+	esac
+	case "$metric" in
+		''|*[!0-9]*) ;;
+		*) uci -q set "network.modem.metric=$metric" ;;
+	esac
+	uci -q commit network
+
+	mm_i
+	json_add_boolean "ok" 1
+	json_add_string "apn" "$(uci -q get network.modem.apn)"
+	json_add_string "pdptype" "$(uci -q get network.modem.pdptype)"
+	json_add_string "metric" "$(uci -q get network.modem.metric)"
+	mm_d
+
+	(
+		sleep 1
+		[ ! -e /var/run/qmicell.modem.hangup ] || exit 0
+		ifdown modem 2>/dev/null
+		sleep 2
+		ifup modem 2>/dev/null
+	) >/dev/null 2>&1 &
+}
+
+mm_rpc_diag() {
+	local txt pci
+
+	mm_gather
+	pci=$(basename "$(readlink -f "$(ls -d /sys/bus/pci/devices/*/ 2>/dev/null | while read -r d; do
+		[ "$(cat "$d/vendor" 2>/dev/null)" = "0x17cb" ] && echo "$d"
+	done | head -1)driver" 2>/dev/null)" 2>/dev/null)
+
+	txt="=== modemat diag $(date) ===
+AT port      : ${MM_PORT:-none}  ready=${MM_AT_UP:-0}
+data dev     : ${MM_DATA_DEV:-none}  mtu=${MM_MTU:-?}
+driver       : ${pci:-?}
+model        : ${MM_MODEL:-?}  fw=${MM_FW:-?}
+imei         : ${MM_IMEI:-?}
+sim          : state=${MM_SIMSTATE:-?} slot=${MM_SLOT:-?} iccid=${MM_ICCID:-?}
+net          : ${MM_NETMODE:-?} ${MM_PLMN:-?} ${MM_BAND:-?} arfcn=${MM_ARFCN:-?} pci=${MM_PCI:-?}
+signal       : rsrp=${MM_RSRP:-?} rsrq=${MM_RSRQ:-?} sinr=${MM_SINR:-?} rssi=${MM_RSSI:-?}
+antennas     : ${MM_ANT1:-?} ${MM_ANT2:-?} ${MM_ANT3:-?} ${MM_ANT4:-?}
+ca           : $(printf '%s' "$MM_CA" | tr '\n' ' ')
+wan          : up=${MM_WAN_UP:-?} proto=${MM_WAN_PROTO:-?} dev=${MM_WAN_DEV:-?}
+ipv4         : ${MM_WAN_IPV4:-?}/${MM_WAN_MASK:-?} gw=${MM_WAN_GW:-?}
+ipv6         : ${MM_WAN_IPV6:-?}/${MM_WAN_PDLEN:-?}
+dns          : ${MM_WAN_DNS1:-?} ${MM_WAN_DNS2:-?}
+counters     : rx=${MM_RX:-0} tx=${MM_TX:-0} (本次开机累计，非历史流量)
+
+--- QENG ---
+${MM_SERVING_RAW:-none}
+"
+
+	mm_i
+	json_add_string "text" "$txt"
+	mm_d
+}
+
+# ---------------------------------------------------------------- 端口选择
+
+# 列出所有 wwan 子设备 + 当前实际使用的口 + 用户手选值。
+# 前端拿它渲染两个下拉（AT / QMI），跟 qmodem 的交互一样。
+mm_rpc_ports() {
+	local t d f="$MM_RUNDIR/ports.$$"
+
+	mm_ports_list >"$f" 2>/dev/null
+
+	mm_i
+	json_add_object "cur"
+	mm_j_str "at" "$(mm_port_at)"
+	mm_j_str "qmi" "$(mm_port_qmi)"
+	json_close_object
+
+	json_add_object "cfg"
+	mm_j_str "at" "$(uci -q get modemat.settings.at_port)"
+	mm_j_str "qmi" "$(uci -q get modemat.settings.qmi_port)"
+	json_close_object
+
+	json_add_array "list"
+	while IFS='|' read -r t d; do
+		[ -n "$d" ] || continue
+		json_add_object
+		json_add_string "type" "$t"
+		json_add_string "dev" "$d"
+		json_close_object
+	done <"$f"
+	json_close_array
+	rm -f "$f"
+
+	# 物理位置：路由器上一般没装 lspci/lsusb，直接读 sysfs 给前端。
+	json_add_array "hw"
+	f="$MM_RUNDIR/hw.$$"
+	mm_hw_list >"$f" 2>/dev/null
+	while IFS='|' read -r k slot id extra; do
+		[ -n "$slot" ] || continue
+		json_add_object
+		json_add_string "kind" "$k"
+		json_add_string "slot" "$slot"
+		json_add_string "id" "$id"
+		json_add_string "extra" "$extra"
+		json_close_object
+	done <"$f"
+	json_close_array
+	rm -f "$f"
+
+	mm_d
+}
+
+mm_rpc_portset() {
+	local what value
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var what what
+	json_get_var value value
+
+	case "$what" in
+		at|qmi) ;;
+		*) mm_dump_err "bad port kind (at|qmi)"; return 0 ;;
+	esac
+
+	case "$value" in
+		auto|'') value="auto" ;;
+		*)
+			[ -c "$value" ] || { mm_dump_err "not a device: $value"; return 0; }
+			;;
+	esac
+
+	uci -q set "modemat.settings.${what}_port=$value"
+	uci -q commit modemat
+
+	# 换 QMI 控制口必须让拨号重来一遍：端口是在 proto setup 时解析的，
+	# 只改 uci 不会让已建立的会话换口。AT 口则每次调用现查，改完立即生效。
+	[ "$what" = "qmi" ] && {
+		(
+			sleep 1
+			ifdown modem 2>/dev/null
+			sleep 2
+			ifup modem 2>/dev/null
+		) >/dev/null 2>&1 &
+	}
+
+	mm_i
+	json_add_boolean "ok" 1
+	json_add_string "what" "$what"
+	json_add_string "value" "$value"
+	mm_d
+}
+
+# ---------------------------------------------------------------- 频段锁定
+
+# nr / lte 各是逗号分隔的频段号，空串表示"这条不动"，"0" 表示解锁全部。
+# 走 QNWPREFCFG 而不是老的 QCFG="band"，因为 RM5xx 的 QCFG band 位图早已
+# 不能表达 n78/n41 这些新频段。
+mm_rpc_bands() {
+	local nr lte out="" o
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var nr nr
+	json_get_var lte lte
+
+	[ -n "$nr" ] && case "$nr" in
+		*[!0-9,:]*) mm_dump_err "bad nr band list"; return 0 ;;
+	esac
+	[ -n "$lte" ] && case "$lte" in
+		*[!0-9,:]*) mm_dump_err "bad lte band list"; return 0 ;;
+	esac
+
+	# 0 = 禁用该制式（不是"全部"）。前端若误传 0 会直接把用户搞成 3G，
+	# 这里兜住：0 一律翻译成完整频段列表。
+	[ "$nr" = "0" ] && nr="$MM_NR_ALL"
+	[ "$lte" = "0" ] && lte="$MM_LTE_ALL"
+	# 统一成冒号分隔（与模组读取回来的格式一致）
+	nr=$(printf '%s' "$nr" | tr ',' ':')
+	lte=$(printf '%s' "$lte" | tr ',' ':')
+
+	if [ -n "$nr" ]; then
+		o=$(mm_at "AT+QNWPREFCFG=\"nr5g_band\",$nr" 12)
+		out="$out$o
+"
+	fi
+	if [ -n "$lte" ]; then
+		o=$(mm_at "AT+QNWPREFCFG=\"lte_band\",$lte" 12)
+		out="$out$o
+"
+	fi
+
+	mm_at_result "band" "$out"
+}
+
+# IMEI 校验（Luhn）。只校验长度和校验位，不碰 TAC 合法性。
+mm_imei_luhn() { # $1=15 位数字
+	local n="$1" d idx=0 sum=0
+
+	while [ -n "$n" ]; do
+		d="${n#${n%?}}"
+		n="${n%?}"
+		idx=$((idx + 1))
+		if [ $((idx % 2)) -eq 0 ]; then
+			d=$((d * 2))
+			[ "$d" -ge 10 ] && d=$((d - 9))
+		fi
+		sum=$((sum + d))
+	done
+
+	[ $((sum % 10)) -eq 0 ]
+}
+
+# 改 IMEI：AT+EGMR=1,7,"<15 位>"，模组必须重启才生效（由前端提示）。
+# 这是不可逆写操作，前端会二次确认；后端只做格式校验。
+mm_rpc_imei() {
+	local imei out
+
+	mm_read_input
+	json_load "$MM_INPUT" 2>/dev/null
+	json_get_var imei imei
+
+	case "$imei" in
+		[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
+		*) mm_dump_err "IMEI 必须是 15 位数字"; return 0 ;;
+	esac
+
+	mm_imei_luhn "$imei" || { mm_dump_err "IMEI 校验位不对（Luhn 不通过）"; return 0; }
+
+	out=$(mm_at "AT+EGMR=1,7,\"$imei\"" 10)
+	mm_at_result "AT+EGMR=1,7,\"$imei\"" "$out"
+}
+
+# ---------------------------------------------------------------- dispatch
+
+# 新版 rpcd 调用插件时传 `call <method>`（plugin.c 里 argv[1]="call",
+# argv[2]=method），旧版 rpcd 直接传 `<method>`。两种都要认。
+case "$1" in
+	call) MM_METHOD="$2" ;;
+	*)    MM_METHOD="$1" ;;
+esac
+
+if [ -n "$MM_METHOD" ]; then
+	mm_read_input
+fi
+
+case "$MM_METHOD" in
+	status) mm_rpc_status ;;
+	signal) mm_rpc_signal ;;
+	at) mm_rpc_at ;;
+	redial) mm_rpc_redial ;;
+	hangup) mm_rpc_hangup ;;
+	dial_state) mm_rpc_dial_state ;;
+	auto_dial) mm_rpc_auto_dial ;;
+	sim) mm_rpc_sim ;;
+	lock) mm_rpc_lock ;;
+	unlock) mm_rpc_unlock ;;
+	cfg) mm_rpc_cfg ;;
+	ports) mm_rpc_ports ;;
+	portset) mm_rpc_portset ;;
+	bands) mm_rpc_bands ;;
+	imei) mm_rpc_imei ;;
+	diag) mm_rpc_diag ;;
+	*) mm_dump_err "unknown method: $MM_METHOD" ;;
+esac

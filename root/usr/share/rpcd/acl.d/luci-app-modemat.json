@@ -1,0 +1,18 @@
+{
+	"luci-app-modemat": {
+		"description": "Modem Console (status, radio, SIM, AT, ports, IMEI)",
+		"read": {
+			"ubus": {
+				"modemat": [ "status", "signal", "ports", "diag", "dial_state" ]
+			},
+			"uci": [ "network", "modemat" ]
+		},
+		"write": {
+			"ubus": {
+				"modemat": [ "at", "redial", "hangup", "auto_dial", "sim", "lock", "unlock", "cfg",
+				             "portset", "bands", "imei" ]
+			},
+			"uci": [ "network", "modemat" ]
+		}
+	}
+}

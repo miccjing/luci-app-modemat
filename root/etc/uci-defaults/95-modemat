@@ -1,0 +1,52 @@
+#!/bin/sh
+
+[ -f /etc/config/modemat ] || exit 0
+
+uci -q get modemat.settings >/dev/null 2>&1 || {
+	uci -q set modemat.settings=modemat
+	uci -q set modemat.settings.at_port='auto'
+	uci -q commit modemat
+}
+
+# Only provision a fresh PCIe installation. Preserve existing user interfaces.
+if ! uci -q get network.modem >/dev/null 2>&1 &&
+	! uci -q show network | grep -Eq "\.proto='(qmicell|qmi|qmiraw|mbim)'$"; then
+	for pci in /sys/bus/pci/devices/*; do
+		[ "$(cat "$pci/vendor" 2>/dev/null)" = '0x17cb' ] || continue
+		[ "$(cat "$pci/device" 2>/dev/null)" = '0x0308' ] || continue
+		uci -q batch <<'UCI' || exit 1
+set network.modem=interface
+set network.modem.proto=qmicell
+set network.modem.pdptype=ipv4v6
+set network.modem.metric=10
+set network.modem.auto=1
+commit network
+UCI
+		break
+	done
+fi
+
+[ "$(uci -q get network.modem.proto)" = 'qmicell' ] || exit 0
+
+# 把 modem 接口纳入 wan 防火墙区域。
+# 少了这一步，接口能拨上、路由器自己也能上网，但 LAN 客户端没有 NAT 和 lan→wan 转发，
+# 表现为"路由器有网、电脑没网"。
+wan_idx=""
+i=0
+while uci -q get "firewall.@zone[$i]" >/dev/null 2>&1; do
+	if [ "$(uci -q get "firewall.@zone[$i].name")" = "wan" ]; then
+		wan_idx="$i"
+		break
+	fi
+	i=$((i + 1))
+done
+
+if [ -n "$wan_idx" ]; then
+	uci -q show "firewall.@zone[$wan_idx].network" 2>/dev/null | grep -q "'modem'" || {
+		uci -q add_list "firewall.@zone[$wan_idx].network=modem"
+		uci -q commit firewall
+		/etc/init.d/firewall reload >/dev/null 2>&1 &
+	}
+fi
+
+exit 0
